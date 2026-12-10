@@ -3,6 +3,8 @@
 **CS 410 Text Information Systems, Fall 2026: course project**
 Ferdinand Cami (fcami2), individual project (approved)
 
+**Tutorial video:** https://mediaspace.illinois.edu/media/t/1_gf5l6iqx
+
 I've spent most of my career running eDiscovery and hosted review operations. The same problem shows up in every large email collection: the messages that matter (escalations, complaints, deadlines, legal exposure) are buried in routine traffic, and nobody has time to read everything in order. Reviewers end up working the queue by date or by custodian, and the urgent items surface late.
 
 This project is a lightweight triage engine for that problem. It ingests an email collection, ranks it so the messages most likely to need action come first, and shows the reason for every ranking. Explainability was a hard requirement. If a reviewer or a client can't see why something was flagged, they won't trust the ranking, and an untrusted ranking doesn't get used.
@@ -87,7 +89,7 @@ triage tune                # optional: check the sentiment/urgency weight split
 - [`docs/USAGE.md`](docs/USAGE.md): every command, the web UI, the labeling guideline, troubleshooting
 - [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md): architecture, algorithms, and the reasoning behind each design call
 - [`docs/EVALUATION.md`](docs/EVALUATION.md): protocol, results, error analysis
-- [`docs/PRESENTATION.md`](docs/PRESENTATION.md): tutorial video and script
+- [`docs/PRESENTATION.md`](docs/PRESENTATION.md): tutorial video ([watch on Media Space](https://mediaspace.illinois.edu/media/t/1_gf5l6iqx)) and script
 
 ## Repository layout
 

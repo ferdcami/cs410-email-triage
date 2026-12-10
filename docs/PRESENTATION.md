@@ -1,6 +1,6 @@
 # Software Usage Tutorial
 
-**Video:** _add the Illinois Media Space link here after uploading_
+**Video:** https://mediaspace.illinois.edu/media/t/1_gf5l6iqx
 
 About 8–10 minutes: a screen recording of a terminal and a browser, with narration.
 
