@@ -1,5 +1,10 @@
 # Implementation
 
+This doc covers how the system works and why I made each design call. Two principles drove most of the decisions:
+
+1. **Explainability beats a small accuracy gain.** In review work, a score nobody can explain doesn't get trusted, and a score that isn't trusted doesn't get used. Every number this tool produces traces back to a named signal and the text that triggered it.
+2. **Build for the data you actually get.** Real collections arrive as Relativity load files, with disclaimers, reply chains, Exchange addresses and inconsistent dates. Most of the work went into handling that properly.
+
 ## Architecture
 
 ```
@@ -18,7 +23,7 @@
                              └──────────────────────────────────────────────┘
 ```
 
-All the expensive work (parsing, tokenizing, sentiment, cue detection) happens once at ingest. At query time the only work is a BM25 lookup and a weighted sum. On a laptop, 20,000 emails index in about 5 seconds and rank in under 200 ms.
+I do all the expensive work (parsing, tokenizing, sentiment, cue detection) once, at ingest. At query time it's just a BM25 lookup and a weighted sum. On a laptop, 20,000 emails index in about 5 seconds and rank in under 200 ms, and the 4,046-email Bush collection takes about 7 seconds end to end.
 
 ## 1. Ingestion (`loaders.py`)
 
@@ -30,11 +35,11 @@ All the expensive work (parsing, tokenizing, sentiment, cue detection) happens o
 | Enron maildir | no extension, RFC 822 headers in the first 2 KB | |
 | `.txt` with header block | extension | Reads `From/To/Sent/Subject` from the top of the file, including folded headers. Also used when a `.dat` has text but no metadata. |
 
-**Dates.** Explicit `strptime` formats are tried **before** RFC 2822 parsing. The unit tests found that `parsedate_to_datetime("10/23/2004 05:01 PM")` returns 05:01 without raising an error, so in a load file every PM email would have been 12 hours off. That would break the date-ordered baseline the evaluation compares against.
+**Dates.** I try explicit `strptime` formats **before** RFC 2822 parsing. The tests caught a nasty one: Python's `parsedate_to_datetime("10/23/2004 05:01 PM")` quietly returns 05:01 with no error. In a load file, every PM email would have been 12 hours off, and the newest-first baseline I compare against would have been wrong without anyone noticing. Bad dates in productions are a classic source of downstream problems, so this gets a regression test.
 
 **Deduplication.** Exact duplicates (same sender, subject, date and first 500 characters of clean body) are removed. Colliding IDs get a suffix.
 
-**Quoted-reply stripping (`text.strip_quoted`).** Reply chains repeat earlier messages. Without stripping, a one-line "Fixed, thanks" reply to a long angry thread would score as angry and urgent. The stripper keeps lines up to the first `-----Original Message-----`, `On ... wrote:`, `>` quote, embedded `From:` header (after line 3), or signature marker (`--`, "Sent from my BlackBerry"). If nothing useful is left (a bare forward), it keeps the full body. Organization disclaimers are removed too: Florida's standard public-records notice, which is appended to every gubernatorial email and contains "public records", "media" and "request", and any paragraph with three or more legal-disclaimer phrases ("confidential", "intended recipient", "received this in error", ...). Before this filter, the disclaimer alone triggered the media/press risk cue on most of the governor's outgoing mail. Retrieval uses the full body so search can still find text in quoted content. Sentiment and urgency use only the stripped body.
+**Quoted-reply stripping (`text.strip_quoted`).** Reply chains repeat earlier messages. Without stripping them, a one-line "Fixed, thanks" reply to a long angry thread scores as angry and urgent. That's the same reason email threading exists in review platforms: you want to judge each message on what it adds. The stripper keeps lines up to the first `-----Original Message-----`, `On ... wrote:`, `>` quote, embedded `From:` header (after line 3), or signature marker (`--`, "Sent from my BlackBerry"). If nothing useful is left (a bare forward), it keeps the full body. Organization disclaimers are removed too: Florida's standard public-records notice, which is appended to every gubernatorial email and contains "public records", "media" and "request", and any paragraph with three or more legal-disclaimer phrases ("confidential", "intended recipient", "received this in error", ...). Before I added this filter, the disclaimer alone set off the media/press risk cue on most of the governor's outgoing mail. I wouldn't have predicted that from a spec. It showed up the first time I looked at real cue counts. Retrieval uses the full body so search can still find text in quoted content. Sentiment and urgency use only the stripped body.
 
 ## 2. Retrieval (`index.py`)
 
@@ -50,14 +55,14 @@ IDF(t)     = ln(1 + (N − df + 0.5)/(df + 0.5))     k1 = 1.2, b = 0.75
 - **Subject weighting:** the subject is indexed twice. That is a cheap field boost without building a separate BM25F index.
 - **Natural-language queries** go through the same tokenizer (stopwords and a light stemmer), so "who complained about the missed deadline" becomes `{complain, miss, deadline}`.
 - **Phrases:** `"public records request"` is required as a substring and adds a ×1.5 boost per matched phrase.
-- **Light stemmer instead of Porter:** it only strips plurals, -ed and -ing. Porter merges legally distinct terms (for example `general` / `generate` → `gener`), and in a review setting a false match costs more than a missed variant.
+- **Light stemmer instead of Porter:** it only strips plurals, -ed and -ing. Porter merges terms that mean different things (for example `general` / `generate` → `gener`). In review, a false match costs more than a missed variant, because it puts the wrong document in front of a reviewer, so I chose the conservative option.
 
 ## 3. Sentiment (`sentiment.py`)
 
 **VADER** is the baseline. It is a lexicon of about 7,500 human-rated terms plus rules for negation ("not helpful"), intensifiers ("extremely"), contrast ("but"), CAPS emphasis and `!` punctuation. Those are the same features that show up in escalation emails. It needs no training data, runs on CPU in well under a millisecond per email, and every result can be traced to specific words. The explanation lists the words whose lexicon valence is ≤ −1.5.
 
 - `compound ≤ −0.05` → negative, `≥ 0.05` → positive (the VADER authors' thresholds).
-- Only **negativity** (`max(0, −compound)`) goes into priority. Positive tone does not reduce priority, because a polite subpoena still needs action.
+- Only **negativity** (`max(0, −compound)`) goes into priority. Positive tone never lowers priority, because a polite subpoena still needs action. The evaluation proved this mattered more than I expected: 17 of the 48 high-priority emails scored as positive.
 
 **Transformer option** (`--sentiment transformer`): `distilbert-base-uncased-finetuned-sst-2-english`. SST-2 is binary (movie reviews), so outputs with confidence below 0.6 are mapped to neutral. It is optional because it means a download of about 500 MB and is much slower on CPU. It is there to compare against VADER, not to replace it.
 
@@ -83,7 +88,7 @@ Before matching, URLs and email addresses are removed, and texts longer than 300
 
 Repeated mentions add a diminishing bonus. A cue in the subject line counts 1.5× because the sender chose to flag it. The exponential squash keeps urgency in 0..1: one strong cue, like a subpoena, gives about 0.4, and five cues give about 0.9. That way a long email that hits ten weak cues can't outrank a short email with one serious cue.
 
-**Why rules instead of a classifier:** with only 200 labels, a supervised urgency model would overfit, and its results would be hard to explain to a reviewer. In eDiscovery terms, the cue list works like a set of transparent search-term hits. Reviewers already trust and audit that kind of list. A learned model is listed under future work below.
+**Why rules instead of a classifier:** with 200 labels, a supervised urgency model would overfit, and I couldn't explain its output to a reviewer. The cue list works like a search-term report: transparent, auditable, and something legal teams already know how to negotiate and defend. The evaluation backed the call: these cues carry almost all of the ranking signal. A learned model is the right next step once there are enough labels (see future work).
 
 ## 5. Priority score (`scorer.py`)
 
@@ -93,7 +98,7 @@ query:     priority = (0.4·negativity + 0.6·urgency + 0.35·relevance) / 1.35
 relevance  = BM25 / max BM25 in the result set
 ```
 
-Weights are renormalized, so the score always falls in 0..1 and the contributions sum exactly to the priority. A unit test checks this, and the stacked bar in the UI depends on it. Urgency gets more weight than sentiment because many high-priority emails are neutral in tone (legal notices, deadline reminders), while plenty of negative emails are just venting. `triage tune` grid-searches the split on labeled data.
+Weights are renormalized, so the score always falls in 0..1 and the contributions sum exactly to the priority. A unit test checks this, and the stacked bar in the UI depends on it. I gave urgency more weight than sentiment because plenty of high-priority email is neutral or polite in tone (legal notices, deadline reminders, courteous requests for help), and plenty of negative email is just venting. I set the weights before labeling. `triage tune` later confirmed the result isn't sensitive to the exact split: nDCG@10 stays between 0.84 and 0.86 for any sentiment weight from 0 to 0.7.
 
 ## 6. Evaluation (`evaluate.py`)
 
@@ -110,7 +115,7 @@ The corpus is a single gzip JSON file holding emails, postings, signals and weig
 
 ## Design iteration on the real collection
 
-These changes came from looking at cue frequencies and the top 30 on the Jeb Bush export, **before** any labeling, so the evaluation labels weren't used to tune them:
+Once the Bush export was loaded, I looked at cue frequencies and the top 30 results **before labeling anything**, and fixed what was obviously wrong. Doing it before labeling kept the evaluation clean:
 
 | Observation | Change |
 |---|---|
@@ -122,10 +127,12 @@ These changes came from looking at cue frequencies and the top 30 on the Jeb Bus
 
 ## Limitations and future work
 
+These are the issues I'd tackle next, roughly in priority order.
+
 - **Forwarded news and op-eds** still rank high when they are strongly negative and full of legal and crime terms. A "forwarded article" detector (long text, low share of first-person words, a byline or URL) would let the system down-weight them.
 - **VADER compound saturates on long texts** (it approaches −1 as negative words add up), which is the sentiment version of the length issue above.
-
 - **Cue lexicon is English and tuned for government and corporate email.** Other domains need their own cues. Moving the cues to a YAML file would let users edit them without changing code.
 - **VADER misses sarcasm and domain negatives** ("the motion was denied" scores neutral). The transformer option partly addresses this. A model fine-tuned on labeled escalations would do better.
 - **No thread-level reasoning.** An escalation that gets resolved later in the thread still ranks high. Grouping by normalized subject and `In-Reply-To` and down-weighting threads with a later reply from staff would fix that.
-- **Learning to rank.** Once there are more than about 1,000 labels, logistic regression over the per-category cue scores, sentiment components, sender type (internal or external) and recency would replace hand-set weights and still be explainable through its coefficients. That is the same active-learning loop TAR uses in Relativity.
+- **Coverage gaps in the cue list.** The evaluation's misses were an adoption case and a prison assault report: child welfare and sexual assault vocabulary simply isn't in the list. Easy to add, and I'd validate the additions on a fresh labeled sample.
+- **Learning to rank.** With 1,000 or more labels, I'd replace the hand-set weights with logistic regression over per-category cue scores, sentiment, sender type (internal or external) and recency. Its coefficients keep it explainable. Feeding reviewer decisions back into the ranker is the same active-learning loop TAR runs in Relativity, and that's where this should end up.
