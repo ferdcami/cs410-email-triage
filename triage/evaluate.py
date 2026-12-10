@@ -150,7 +150,7 @@ def evaluate(corpus: Corpus, labels: dict[str, int], n_random: int = 50, n_boot:
     rng = random.Random(seed)
     combined_order = rank_ids(corpus, "triage_combined", judged)
     date_order = rank_ids(corpus, "date_baseline", judged)
-    ids = list(judged)
+    ids = sorted(judged)   # sorted: set order varies per process (hash seed), which made the CI non-reproducible
     diffs = []
     for _ in range(n_boot):
         sample = [rng.choice(ids) for _ in ids]

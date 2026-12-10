@@ -35,7 +35,7 @@ I tested it on the Jeb Bush public email records (4,046 emails from early 2003, 
 | **Triage (combined)** | **0.800** | **0.600** | **0.848** | **0.559** |
 
 **The short version:**
-- **Triage works.** 8 of the top 10 need attention, against 1 in inbox order. The nDCG@10 gain is +0.684 (95% CI +0.321 to +1.000).
+- **Triage works.** 8 of the top 10 need attention, against 1 in inbox order. The nDCG@10 gain is +0.692 (95% CI +0.321 to +0.936).
 - **Inbox order is worse than random.** Recency tells you nothing about importance, which is the whole case for triage.
 - **The urgency and risk cues do the heavy lifting.** 45 of the 48 important emails fired at least one cue.
 - **Sentiment alone is close to useless, and the reason matters.** 17 of the 48 important emails were *polite*: people courteously asking for help with a benefits claim or a family member's case. Anyone who has run a support or escalation queue knows the quiet ones can be the most serious. Sentiment is a tiebreaker, not the main signal.

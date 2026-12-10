@@ -8,4 +8,4 @@ Judged emails: 200  (high priority: 48)
 | urgency_only | 0.800 | 0.700 | 0.167 | 0.542 | 0.842 | 0.612 | 0.595 |
 | triage_combined | 0.800 | 0.600 | 0.167 | 0.521 | 0.848 | 0.584 | 0.559 |
 
-nDCG@10 gain of triage over date baseline: +0.684 (95% bootstrap CI +0.321 to +1.000)
+nDCG@10 gain of triage over date baseline: +0.692 (95% bootstrap CI +0.321 to +0.936)

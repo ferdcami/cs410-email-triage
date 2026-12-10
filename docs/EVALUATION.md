@@ -31,7 +31,7 @@ Metrics: P@10, P@20, Recall@10, Recall@50, nDCG@10, nDCG@50 and Average Precisio
 | urgency_only | **0.800** | **0.700** | 0.167 | **0.542** | 0.842 | **0.612** | **0.595** |
 | **triage_combined** | **0.800** | 0.600 | 0.167 | 0.521 | **0.848** | 0.584 | 0.559 |
 
-**nDCG@10 gain over newest-first: +0.684 (95% bootstrap CI +0.321 to +1.000).**
+**nDCG@10 gain over newest-first: +0.692 (95% bootstrap CI +0.321 to +0.936).**
 
 ## What I take from it
 
