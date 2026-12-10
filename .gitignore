@@ -1,0 +1,22 @@
+# Real email collections never go in this repo (they contain personal information).
+# Only the synthetic sample under data/sample/ is committed.
+data/*
+!data/sample/
+!data/README.md
+*.dat
+!data/sample/export.dat
+*.pst
+*.mbox
+*.zip
+
+# Generated artifacts
+.triage/
+labels/
+results/private/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.DS_Store

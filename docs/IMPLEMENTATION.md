@@ -1,0 +1,114 @@
+# Implementation
+
+## Architecture
+
+```
+            ┌────────────┐   ┌────────────┐   ┌──────────────────────────────┐
+ .dat/.eml ─▶  loaders   ├──▶│   Email    ├──▶│ Corpus.build (once, offline) │
+ .mbox/... │ parse+dedupe│   │ (clean_body│   │  ├─ BM25Index.add            │
+            └────────────┘   │  no quotes)│   │  ├─ VADER sentiment          │
+                             └────────────┘   │  └─ urgency.detect           │
+                                              └──────────────┬───────────────┘
+                                                             │ gzip JSON
+                                                   .triage/corpus.json.gz
+                                                             │
+                             ┌──────────────────────────────▼──────────────┐
+          query, filters ───▶│ Corpus.rank: BM25 search → scorer.score_doc  │──▶ CLI / Flask UI
+                             │  priority = Σ w·signal, plus explanation     │
+                             └──────────────────────────────────────────────┘
+```
+
+All the expensive work (parsing, tokenizing, sentiment, cue detection) happens once at ingest. At query time the only work is a BM25 lookup and a weighted sum. On a laptop, 20,000 emails index in about 5 seconds and rank in under 200 ms.
+
+## 1. Ingestion (`loaders.py`)
+
+| Input | Detection | Notes |
+|---|---|---|
+| Relativity / Concordance `.dat` | extension | Splits on `þ\x14þ`, turns `®` back into newlines, tries UTF-8, UTF-16, then cp1252. Matches columns against aliases (`Email Subject`, `Subject`, ...). `--field-map` overrides. Resolves extracted-text paths relative to the load file, including `TEXT\0001\X.txt` volume paths. |
+| `.eml` | extension | Uses `email.policy.default`. Prefers `text/plain` parts and falls back to HTML with tags stripped. |
+| `.mbox` | extension | Python's `mailbox` module. |
+| Enron maildir | no extension, RFC 822 headers in the first 2 KB | |
+| `.txt` with header block | extension | Reads `From/To/Sent/Subject` from the top of the file, including folded headers. Also used when a `.dat` has text but no metadata. |
+
+**Dates.** Explicit `strptime` formats are tried **before** RFC 2822 parsing. The unit tests found that `parsedate_to_datetime("10/23/2004 05:01 PM")` returns 05:01 without raising an error, so in a load file every PM email would have been 12 hours off. That would break the date-ordered baseline the evaluation compares against.
+
+**Deduplication.** Exact duplicates (same sender, subject, date and first 500 characters of clean body) are removed. Colliding IDs get a suffix.
+
+**Quoted-reply stripping (`text.strip_quoted`).** Reply chains repeat earlier messages. Without stripping, a one-line "Fixed, thanks" reply to a long angry thread would score as angry and urgent. The stripper keeps lines up to the first `-----Original Message-----`, `On ... wrote:`, `>` quote, embedded `From:` header (after line 3), or signature marker (`--`, "Sent from my BlackBerry"). If nothing useful is left (a bare forward), it keeps the full body. Retrieval uses the full body so search can still find text in quoted content. Sentiment and urgency use only the stripped body.
+
+## 2. Retrieval (`index.py`)
+
+An inverted index written from scratch: `term → {doc_index: tf}`, plus document lengths.
+
+```
+score(D,Q) = Σ_t IDF(t) · tf·(k1+1) / (tf + k1·(1 − b + b·|D|/avgdl))
+IDF(t)     = ln(1 + (N − df + 0.5)/(df + 0.5))     k1 = 1.2, b = 0.75
+```
+
+- **Why BM25 instead of TF-IDF cosine:** term frequency saturates (k1) and length is normalized (b). Both matter for email, where body length ranges from one line to a 30-page forward.
+- **Lucene-style IDF** stays positive. With classic Robertson IDF, terms that appear in more than half the documents (common in a single-custodian collection) would get negative weight.
+- **Subject weighting:** the subject is indexed twice. That is a cheap field boost without building a separate BM25F index.
+- **Natural-language queries** go through the same tokenizer (stopwords and a light stemmer), so "who complained about the missed deadline" becomes `{complain, miss, deadline}`.
+- **Phrases:** `"public records request"` is required as a substring and adds a ×1.5 boost per matched phrase.
+- **Light stemmer instead of Porter:** it only strips plurals, -ed and -ing. Porter merges legally distinct terms (for example `general` / `generate` → `gener`), and in a review setting a false match costs more than a missed variant.
+
+## 3. Sentiment (`sentiment.py`)
+
+**VADER** is the baseline. It is a lexicon of about 7,500 human-rated terms plus rules for negation ("not helpful"), intensifiers ("extremely"), contrast ("but"), CAPS emphasis and `!` punctuation. Those are the same features that show up in escalation emails. It needs no training data, runs on CPU in well under a millisecond per email, and every result can be traced to specific words. The explanation lists the words whose lexicon valence is ≤ −1.5.
+
+- `compound ≤ −0.05` → negative, `≥ 0.05` → positive (the VADER authors' thresholds).
+- Only **negativity** (`max(0, −compound)`) goes into priority. Positive tone does not reduce priority, because a polite subpoena still needs action.
+
+**Transformer option** (`--sentiment transformer`): `distilbert-base-uncased-finetuned-sst-2-english`. SST-2 is binary (movie reviews), so outputs with confidence below 0.6 are mapped to neutral. It is optional because it means a download of about 500 MB and is much slower on CPU. It is there to compare against VADER, not to replace it.
+
+## 4. Urgency and risk cues (`urgency.py`)
+
+There are 27 regex cues plus 2 emphasis patterns. Each cue is a compiled regex with a weight and a category:
+
+| Category | Examples | Weight range |
+|---|---|---|
+| deadline | `deadline`, `due by`, `no later than`, `by Friday / EOD / 5pm`, `time-sensitive` | 0.8–1.5 |
+| escalation | `urgent`, `ASAP`, `escalate`, `still waiting`, `second request`, `unacceptable`, `emergency` | 1.4–2.0 |
+| time | `today`, `tonight`, `within 24 hours`, `tomorrow` | 0.4–1.0 |
+| request | `please respond/advise`, `action required`, `requires your approval` | 0.5–1.5 |
+| risk | `lawsuit`, `attorney`, `subpoena`, `public records request`, `FOIA`, `audit`, `reporter`, `threat`, `fraud` | 0.8–2.2 |
+| emphasis | `!!`, two or more ALL-CAPS words (with a whitelist for acronyms) | capped at 1.5 |
+
+```
+contribution = weight · (1 + 0.25·min(count−1, 4)) · (1.5 if the cue is in the subject)
+urgency      = 1 − exp(−Σ contribution / 4)
+```
+
+Repeated mentions add a diminishing bonus. A cue in the subject line counts 1.5× because the sender chose to flag it. The exponential squash keeps urgency in 0..1: one strong cue, like a subpoena, gives about 0.4, and five cues give about 0.9. That way a long email that hits ten weak cues can't outrank a short email with one serious cue.
+
+**Why rules instead of a classifier:** with only 200 labels, a supervised urgency model would overfit, and its results would be hard to explain to a reviewer. In eDiscovery terms, the cue list works like a set of transparent search-term hits. Reviewers already trust and audit that kind of list. A learned model is listed under future work below.
+
+## 5. Priority score (`scorer.py`)
+
+```
+no query:  priority = 0.4·negativity + 0.6·urgency
+query:     priority = (0.4·negativity + 0.6·urgency + 0.35·relevance) / 1.35
+relevance  = BM25 / max BM25 in the result set
+```
+
+Weights are renormalized, so the score always falls in 0..1 and the contributions sum exactly to the priority. A unit test checks this, and the stacked bar in the UI depends on it. Urgency gets more weight than sentiment because many high-priority emails are neutral in tone (legal notices, deadline reminders), while plenty of negative emails are just venting. `triage tune` grid-searches the split on labeled data.
+
+## 6. Evaluation (`evaluate.py`)
+
+See [EVALUATION.md](EVALUATION.md). In short: pooled blind judgments, condensed-list evaluation (each system ranks only judged documents), P@k, Recall@k, nDCG@k with binary gain, AP, a date baseline, a random baseline averaged over 50 shuffles, ablations, and a paired bootstrap CI on the nDCG@10 gain.
+
+## 7. Interfaces
+
+- **CLI** (`cli.py`): argparse subcommands. The corpus path defaults to `.triage/corpus.json.gz` and can be overridden with `--corpus` or the `TRIAGE_CORPUS` environment variable.
+- **Web** (`web/app.py`): Flask with server-side Jinja templates and no JavaScript framework. Pages are the ranked inbox (search, sentiment filter, sort, paging), an email view (cue and query highlighting, score breakdown, quoted text collapsed), blind labeling with keyboard shortcuts that writes `labels/labels.csv` after every click, and live evaluation. Highlighting escapes the email text before inserting `<mark>` tags, so markup inside an email can't inject HTML.
+
+## 8. Persistence
+
+The corpus is a single gzip JSON file holding emails, postings, signals and weights. It is human-inspectable, has no database dependency, and is about 1 MB per 20k short emails. For collections in the millions, the posting lists would move to SQLite FTS5 or Tantivy. The `BM25Index` interface stays the same.
+
+## Limitations and future work
+
+- **Cue lexicon is English and tuned for government and corporate email.** Other domains need their own cues. Moving the cues to a YAML file would let users edit them without changing code.
+- **VADER misses sarcasm and domain negatives** ("the motion was denied" scores neutral). The transformer option partly addresses this. A model fine-tuned on labeled escalations would do better.
+- **No thread-level reasoning.** An escalation that gets resolved later in the thread still ranks high. Grouping by normalized subject and `In-Reply-To` and down-weighting threads with a later reply from staff would fix that.
+- **Learning to rank.** Once there are more than about 1,000 labels, logistic regression over the per-category cue scores, sentiment components, sender type (internal or external) and recency would replace hand-set weights and still be explainable through its coefficients. That is the same active-learning loop TAR uses in Relativity.

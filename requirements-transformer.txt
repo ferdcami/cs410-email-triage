@@ -1,0 +1,3 @@
+# Optional: transformer sentiment model for comparison (large download, ~500 MB with torch)
+transformers>=4.40
+torch>=2.2

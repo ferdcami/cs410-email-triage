@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Evaluate · Email Triage{% endblock %}
+{% block content %}
+<h2>Evaluation</h2>
+{% if msg %}<p>{{ msg }}</p>{% else %}
+<p>{{ res.n_judged }} judged emails, {{ res.n_high }} labeled high priority. Every system ranks the same judged set.</p>
+{% set cols = ["P@10","P@20","Recall@10","Recall@50","nDCG@10","nDCG@50","AP"] %}
+<table class="results metrics">
+  <thead><tr><th>System</th>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for name, m in res.systems.items() %}
+  <tr class="{{ 'best' if name == 'triage_combined' else '' }}"><td>{{ name }}</td>
+    {% for c in cols %}<td class="num">{{ "%.3f"|format(m[c]) }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% set g = res.ndcg10_gain_vs_date %}
+<p>nDCG@10 gain over the date-ordered baseline: <b>{{ "%+.3f"|format(g.mean) }}</b>
+  (95% bootstrap CI {{ "%+.3f"|format(g.ci95[0]) }} to {{ "%+.3f"|format(g.ci95[1]) }}).</p>
+<p class="hint">Weights: {{ res.weights }}. Run <code>triage evaluate</code> to save this table to results/.</p>
+{% endif %}
+{% endblock %}

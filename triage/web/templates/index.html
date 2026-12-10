@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="search" method="get">
+  <input type="text" name="q" value="{{ q }}" placeholder='Search: keywords, a question, or "exact phrase"' autofocus>
+  <select name="sentiment">
+    <option value="">Any sentiment</option>
+    {% for s in ["negative","neutral","positive"] %}
+    <option value="{{ s }}" {% if sentiment == s %}selected{% endif %}>{{ s|capitalize }}</option>
+    {% endfor %}
+  </select>
+  <select name="order">
+    <option value="priority" {% if order=='priority' %}selected{% endif %}>Sort: priority</option>
+    <option value="date" {% if order=='date' %}selected{% endif %}>Sort: newest</option>
+    {% if q %}<option value="relevance" {% if order=='relevance' %}selected{% endif %}>Sort: relevance</option>{% endif %}
+  </select>
+  <button type="submit">Go</button>
+</form>
+
+<p class="count">{{ "{:,}".format(total) }} emails{% if q %} matching <b>{{ q }}</b>{% endif %}{% if sentiment %} · {{ sentiment }}{% endif %}</p>
+
+<table class="results">
+<thead><tr><th>#</th><th>Priority</th><th>Signals</th><th>Date</th><th>From</th><th>Subject</th><th>Why</th></tr></thead>
+<tbody>
+{% for row in rows %}
+{% set r = row.r %}{% set e = row.e %}
+<tr>
+  <td class="num">{{ offset + loop.index }}</td>
+  <td>
+    <div class="bar" title="{{ r.components }}">
+      <span class="seg sent" style="width: {{ (r.components.sentiment * 100)|round(1) }}%"></span>
+      <span class="seg urg" style="width: {{ (r.components.urgency * 100)|round(1) }}%"></span>
+      {% if r.components.relevance is defined %}<span class="seg rel" style="width: {{ (r.components.relevance * 100)|round(1) }}%"></span>{% endif %}
+    </div>
+    <span class="score">{{ "%.2f"|format(r.priority) }}</span>
+  </td>
+  <td><span class="chip {{ row.s.label }}">{{ "%+.2f"|format(row.s.compound) }}</span>
+      <span class="chip urgency">U {{ "%.2f"|format(row.u.score) }}</span></td>
+  <td class="nowrap">{{ e.date.strftime('%Y-%m-%d') if e.date else '—' }}</td>
+  <td class="from">{{ e.sender[:32] }}</td>
+  <td><a href="{{ url_for('email_view', doc_id=e.doc_id, q=q) }}">{{ e.subject or '(no subject)' }}</a></td>
+  <td class="why">
+    {% for c in row.u.cues[:3] %}<span class="tag {{ c.category }}">{{ c.name }}</span>{% endfor %}
+    {% for t in row.s.top_negative_terms[:2] %}<span class="tag neg">{{ t }}</span>{% endfor %}
+  </td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+
+{% if pages > 1 %}
+<div class="pager">
+  {% if page > 1 %}<a href="?q={{ q|urlencode }}&sentiment={{ sentiment or '' }}&order={{ order }}&page={{ page-1 }}">← Prev</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="?q={{ q|urlencode }}&sentiment={{ sentiment or '' }}&order={{ order }}&page={{ page+1 }}">Next →</a>{% endif %}
+</div>
+{% endif %}
+<p class="legend"><span class="seg sent sw"></span> sentiment <span class="seg urg sw"></span> urgency <span class="seg rel sw"></span> relevance</p>
+{% endblock %}

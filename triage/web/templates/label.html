@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Label · Email Triage{% endblock %}
+{% block content %}
+<div class="labelbar">
+  <b>{{ n_done }} / {{ n_total }}</b> labeled{% if n_high is defined %} · {{ n_high }} high{% endif %}
+  <div class="progress"><span style="width: {{ (100 * n_done / (n_total or 1))|round(1) }}%"></span></div>
+</div>
+{% if e %}
+<p class="hint">Would a legal / compliance / operations reviewer need to act on this email soon? Scores are hidden so labels stay unbiased. Keys: <kbd>H</kbd> high · <kbd>L</kbd> low · <kbd>U</kbd> undo.</p>
+<article class="email">
+  <h2>{{ e.subject or '(no subject)' }}</h2>
+  <dl class="hdr">
+    <dt>From</dt><dd>{{ e.sender }}</dd>
+    <dt>To</dt><dd>{{ e.recipients|join(', ') }}</dd>
+    <dt>Date</dt><dd>{{ e.date or '—' }}</dd>
+  </dl>
+  <pre class="body">{{ e.clean_body[:4000] }}</pre>
+</article>
+<form method="post" id="lf" class="labelform">
+  <input type="hidden" name="doc_id" value="{{ e.doc_id }}">
+  <input type="hidden" name="prev" value="{{ prev }}">
+  <button name="label" value="1" class="high">High priority (H)</button>
+  <button name="label" value="0" class="low">Low priority (L)</button>
+  {% if prev %}<button name="label" value="undo" class="undo">Undo last (U)</button>{% endif %}
+</form>
+<script>
+document.addEventListener('keydown', ev => {
+  const map = {h: '1', l: '0', u: 'undo'};
+  const v = map[ev.key.toLowerCase()];
+  if (!v) return;
+  const b = document.querySelector(`button[value="${v}"]`);
+  if (b) b.click();
+});
+</script>
+{% else %}
+<p>All emails in the pool are labeled. <a href="{{ url_for('evaluate_view') }}">See the evaluation →</a></p>
+{% endif %}
+{% endblock %}

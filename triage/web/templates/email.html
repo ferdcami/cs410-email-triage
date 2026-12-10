@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ e.subject }} · Email Triage{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('home', q=q) }}">← Back to results</a></p>
+<div class="detail">
+  <article class="email">
+    <h2>{{ e.subject or '(no subject)' }}</h2>
+    <dl class="hdr">
+      <dt>From</dt><dd>{{ e.sender }}</dd>
+      <dt>To</dt><dd>{{ e.recipients|join(', ') }}</dd>
+      {% if e.cc %}<dt>Cc</dt><dd>{{ e.cc|join(', ') }}</dd>{% endif %}
+      <dt>Date</dt><dd>{{ e.date or '—' }}</dd>
+      <dt>Doc ID</dt><dd>{{ e.doc_id }}</dd>
+    </dl>
+    <pre class="body">{{ body }}</pre>
+    {% if quoted %}<details><summary>Quoted / earlier messages (not scored)</summary><pre class="body quoted">{{ quoted }}</pre></details>{% endif %}
+  </article>
+
+  <aside class="explain">
+    <h3>Priority {{ "%.3f"|format(s.priority) }}</h3>
+    <div class="bar big">
+      <span class="seg sent" style="width: {{ (s.components.sentiment * 100)|round(1) }}%"></span>
+      <span class="seg urg" style="width: {{ (s.components.urgency * 100)|round(1) }}%"></span>
+      {% if s.components.relevance is defined %}<span class="seg rel" style="width: {{ (s.components.relevance * 100)|round(1) }}%"></span>{% endif %}
+    </div>
+    <table class="components">
+      {% for k, v in s.components.items() %}
+      <tr><td>{{ k }}</td><td class="num">{{ "%.3f"|format(s.raw[k]) }}</td><td class="num">→ {{ "%.3f"|format(v) }}</td></tr>
+      {% endfor %}
+    </table>
+    <p class="hint">raw signal → weighted contribution</p>
+
+    <h4>Sentiment</h4>
+    <p><span class="chip {{ sent.label }}">{{ sent.label }} {{ "%+.3f"|format(sent.compound) }}</span>
+       <small>neg {{ sent.neg }} · neu {{ sent.neu }} · pos {{ sent.pos }}</small></p>
+    {% if sent.top_negative_terms %}<p>Negative words: {% for t in sent.top_negative_terms %}<span class="tag neg">{{ t }}</span>{% endfor %}</p>{% endif %}
+
+    <h4>Urgency {{ "%.3f"|format(urg.score) }}</h4>
+    {% if urg.cues %}
+    <table class="cues">
+      {% for c in urg.cues %}
+      <tr><td><span class="tag {{ c.category }}">{{ c.category }}</span></td><td>{{ c.name }}<br><small>{{ c.matches|join(', ') }}</small></td><td class="num">+{{ c.contribution }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p>No urgency cues.</p>{% endif %}
+
+    {% if s.explanation.relevance %}
+    <h4>Query relevance {{ "%.3f"|format(s.explanation.relevance.score) }}</h4>
+    <p>BM25 by term: {% for t, v in s.explanation.relevance.terms.items() %}<span class="tag q">{{ t }} {{ v }}</span>{% endfor %}</p>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
