@@ -115,6 +115,6 @@ def create_app(corpus_path: str, labels_path: str = "labels/labels.csv") -> Flas
             return render_template("evaluate.html", res=None,
                                    msg=f"{len(labels)} emails labeled ({sum(labels.values())} high). "
                                        "Label at least 20, including some high-priority ones.")
-        return render_template("evaluate.html", res=evaluate(corpus, labels, n_boot=300), msg=None)
+        return render_template("evaluate.html", res=evaluate(corpus, labels, n_boot=1000), msg=None)
 
     return app
