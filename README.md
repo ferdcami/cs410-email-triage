@@ -64,6 +64,18 @@ triage tune                     # optional: grid-search the sentiment/urgency we
 
 ## Results
 
+**Jeb Bush public records:** 200 blind-labeled emails, 48 of them high priority. Full analysis in [`docs/EVALUATION.md`](docs/EVALUATION.md).
+
+| System | P@10 | P@20 | nDCG@10 | AP |
+|---|---|---|---|---|
+| Date-ordered baseline (newest first) | 0.100 | 0.200 | 0.066 | 0.260 |
+| Random | 0.254 | 0.237 | 0.249 | 0.259 |
+| Sentiment only | 0.400 | 0.400 | 0.285 | 0.371 |
+| Urgency only | 0.800 | 0.700 | 0.842 | 0.595 |
+| **Triage (combined)** | **0.800** | **0.600** | **0.848** | **0.559** |
+
+In the top 10, 8 emails need attention, against 1 in inbox order. The nDCG@10 gain over the date baseline is **+0.684** (95% CI +0.321 to +1.000). The urgency and risk cues do most of the work. Sentiment helps only a little because 17 of the 48 high-priority emails are *polite* requests for help.
+
 **On the synthetic sample** (54 emails, ground-truth labels generated with the data; this only checks that the pipeline runs end to end):
 
 | System | P@10 | nDCG@10 | AP |
@@ -74,7 +86,7 @@ triage tune                     # optional: grid-search the sentiment/urgency we
 | Urgency only | 1.000 | 1.000 | 0.927 |
 | **Triage (combined)** | **1.000** | **1.000** | **0.970** |
 
-The sample was written to have clear signals, so these numbers are expected to be high. Results on the 200 hand-labeled Jeb Bush emails are in [`docs/EVALUATION.md`](docs/EVALUATION.md).
+The sample was written to have clear signals, so these numbers are expected to be high. It only checks that the pipeline works end to end.
 
 ## Documentation
 

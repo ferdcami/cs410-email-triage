@@ -18,4 +18,4 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
-results/sample/evaluation.json
+results/*/evaluation.json

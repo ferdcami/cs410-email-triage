@@ -30,9 +30,33 @@ P@10, P@20, Recall@10, Recall@50, nDCG@10, nDCG@50 (binary gain, log₂ discount
 
 Collection: 4,103 exported emails, January to March 2003, with 4,046 left after removing exact duplicates. VADER labels 380 negative, 265 neutral and 3,399 positive. 1,436 emails have at least one urgency cue. Indexing and scoring take about 7 seconds on a laptop.
 
-> Run `triage evaluate` after labeling and paste `results/evaluation.md` here.
+200 emails judged by the author in the blind labeling UI; **48 labeled high priority (24%)**. Judgments are in [`results/jeb_bush/labels.csv`](../results/jeb_bush/labels.csv) (document IDs and labels only; no email content).
 
-_Pending: label the pool and run the evaluation._
+| System | P@10 | P@20 | Recall@10 | Recall@50 | nDCG@10 | nDCG@50 | AP |
+|---|---|---|---|---|---|---|---|
+| date_baseline (newest first) | 0.100 | 0.200 | 0.021 | 0.292 | 0.066 | 0.249 | 0.260 |
+| random (mean of 50) | 0.254 | 0.237 | 0.053 | 0.253 | 0.249 | 0.250 | 0.259 |
+| sentiment_only | 0.400 | 0.400 | 0.083 | 0.458 | 0.285 | 0.403 | 0.371 |
+| urgency_only | **0.800** | **0.700** | 0.167 | **0.542** | 0.842 | **0.612** | **0.595** |
+| **triage_combined** (0.4 / 0.6) | **0.800** | 0.600 | 0.167 | 0.521 | **0.848** | 0.584 | 0.559 |
+
+**nDCG@10 gain of triage over the date baseline: +0.684 (95% bootstrap CI +0.321 to +1.000).**
+
+### What the numbers say
+
+1. **Triage beats inbox order by a wide margin.** In the top 10, 8 emails need attention, against 1 in newest-first order. The confidence interval on the nDCG@10 gain stays well clear of zero.
+2. **Newest-first is worse than random here.** Recency carries no information about importance in this collection: the newest emails in the export happened to be routine. That is the problem the project set out to fix.
+3. **The urgency and risk cues carry the signal.** 45 of the 48 high-priority emails fire at least one cue. Urgency alone is as good as the combined score at the top of the list and slightly better deeper down (AP 0.595 vs 0.559).
+4. **Sentiment alone is weak (nDCG@10 0.285, close to random), for an informative reason.** High-priority emails are more negative on average (mean VADER compound −0.26, against +0.25 for low), but **17 of the 48 high-priority emails score positive.** These are polite requests for help ("I would be so grateful if someone could look into my son's case"). Negativity catches angry escalations and misses courteous ones, so it works as a tiebreaker, not as a primary signal.
+5. **The weight split is robust.** `triage tune` gives nDCG@10 between 0.84 and 0.86 for any sentiment weight from 0.0 to 0.7, and it drops only when sentiment dominates (0.79 at 0.8, 0.28 at 1.0). The best grid point (0.7 / 0.3, 0.855) is within noise of the default (0.848), so **the default weights are kept.** Picking weights on the same 200 labels used for testing would overstate the result.
+
+### Error analysis
+
+**False positives in the top 20** (5 of 8 are the same pattern): long forwarded news articles and opinion pieces, such as a citrus-canker editorial, a malpractice news story, prison-reform and insurance-fraud commentary. They are full of legal, crime and safety vocabulary but need no action from the office. This is the "forwarded article" limitation noted in [IMPLEMENTATION.md](IMPLEMENTATION.md#limitations-and-future-work). Length normalization reduced it but didn't remove it.
+
+**Misses** (high priority, no cues fired, 3 of 48): an adoption case, a report of sexual assault in a prison, and one email with no subject. The cue lexicon has no child-welfare or sexual-assault vocabulary. Adding those terms is the obvious next step, but they were **not** added after seeing these labels, so the reported numbers stay honest.
+
+**Cue category precision** among judged emails (high / emails where the category fired): deadline 8/14 (57%), request 20/47 (43%), risk 38/92 (41%), emphasis 7/18 (39%), escalation 22/64 (34%), time 14/50 (28%). Explicit deadlines are the most reliable cue; vague time words ("today", "this week") are the least.
 
 ### Synthetic sample (pipeline check)
 

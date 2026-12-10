@@ -73,7 +73,11 @@ triage serve
 triage evaluate
 ```
 
-> "Every system ranks the same judged set. Compared with the date-ordered inbox, the triage score [state the result: P@10 X vs Y, nDCG@10 gain Z with its confidence interval]. The ablation shows [urgency or sentiment] carries most of the signal, which makes sense: many important emails are neutral in tone, like legal notices and deadline reminders."
+> "Every system ranks the same judged set. In the top 10, the triage score puts 8 emails that need attention, against 1 for newest-first order. nDCG@10 goes from 0.07 to 0.85, with a bootstrap confidence interval well above zero. Newest-first was actually worse than random, because recency says nothing about importance."
+
+> "The ablation was the interesting part. Urgency and risk cues carry almost all the signal: 45 of the 48 high-priority emails triggered at least one. Sentiment alone was close to random, because 17 of the 48 important emails were *polite*: people courteously asking for help with a child's case or a benefits claim. So negativity is a tiebreaker, not the main signal. I kept the default weights instead of tuning them on the test labels, because the tuning curve was flat anyway."
+
+> "Most false positives are forwarded news articles full of legal and crime vocabulary. The misses were an adoption case and a prison assault report, which the cue lexicon has no words for. Those are the next two things I'd fix."
 
 ### 8. Wrap-up (8:30–9:15)
 > "To recap: it reads Relativity exports and standard email formats, searches with BM25, and ranks by an explainable mix of sentiment, urgency and relevance, with an evaluation workflow built in. Next steps would be thread-level reasoning and a learned ranker trained from reviewer decisions, the same active-learning loop TAR uses. The code and documentation are on GitHub. Thanks."
