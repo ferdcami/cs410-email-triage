@@ -28,6 +28,8 @@ P@10, P@20, Recall@10, Recall@50, nDCG@10, nDCG@50 (binary gain, log₂ discount
 
 ### Jeb Bush public records (200 judged emails)
 
+Collection: 4,103 exported emails, January to March 2003, with 4,046 left after removing exact duplicates. VADER labels 380 negative, 265 neutral and 3,399 positive. 1,436 emails have at least one urgency cue. Indexing and scoring take about 7 seconds on a laptop.
+
 > Run `triage evaluate` after labeling and paste `results/evaluation.md` here.
 
 _Pending: label the pool and run the evaluation._

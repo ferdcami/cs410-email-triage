@@ -30,7 +30,8 @@ cd cs410-email-triage
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt && pip install -e .
 
-triage ingest data/sample          # synthetic demo collection (54 emails)
+python scripts/make_sample.py      # generates the synthetic demo collection in data/sample/ (54 emails)
+triage ingest data/sample
 triage rank --top 10               # highest-priority emails
 triage serve                       # web UI at http://127.0.0.1:5000
 pytest -q                          # 20 tests
@@ -98,13 +99,13 @@ triage/
   web/            Flask app, templates, CSS
 tests/            unit + end-to-end tests
 scripts/          synthetic sample generator
-data/sample/      synthetic demo collection (real data is gitignored)
+data/             real collections go here (gitignored); data/sample/ is generated
 docs/             documentation and screenshots
 ```
 
 ## Data and privacy
 
-The real evaluation collection is **not** in this repository. The Jeb Bush public email release is known to contain personal information about private citizens. Only the synthetic sample in `data/sample/` is committed, and `.gitignore` keeps everything else under `data/` out of git.
+The real evaluation collection is **not** in this repository. The Jeb Bush public email release is known to contain personal information about private citizens. `.gitignore` keeps everything under `data/` out of git. The synthetic sample is generated locally by `scripts/make_sample.py`.
 
 ## License
 

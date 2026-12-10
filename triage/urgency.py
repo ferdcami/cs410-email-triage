@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 
 SCALE = 4.0
+LENGTH_PIVOT = 300   # words; longer texts get cue totals damped by sqrt(len / pivot)
 
 
 @dataclass(frozen=True)
@@ -70,13 +71,14 @@ CUES: list[Cue] = [
     _c("investigation/audit", "risk", 1.5, r"\binvestigat(e|ion|ing)\b|\baudit(or)?s?\b|\binspector general\b|\bcompliance\b"),
     _c("media/press", "risk", 1.3, r"\breporters?\b|\bthe press\b|\bmedia\b|\bnewspaper\b|\bgo public\b|\bon the record\b|\binterview request\b"),
     _c("safety/threat", "risk", 2.2, r"\bthreat(en|ened|s)?\b|\bdanger(ous)?\b|\bunsafe\b|\babuse(d)?\b|\bviolence\b|\bharm\b"),
-    _c("confidential", "risk", 0.8, r"\bconfidential\b|\bprivileged\b|\bdo not (forward|distribute)\b"),
+    _c("confidential", "risk", 0.8, r"\bdo not (forward|distribute|share)\b|\bstrictly confidential\b"),
     _c("fraud/violation", "risk", 1.8, r"\bfraud\b|\bviolat(e|ed|ion|ions)\b|\billegal\b|\bmisconduct\b|\bcorrupt(ion)?\b"),
 ]
 
 EXCLAIM_RE = re.compile(r"!{2,}")
-CAPS_WORD_RE = re.compile(r"\b[A-Z]{4,}\b")
-CAPS_WHITELIST = {"FYI", "ASAP", "HTML", "HTTP", "FOIA", "EST", "EDT", "PDF", "THE", "AND", "THIS", "WITH", "FROM"}
+CAPS_WORD_RE = re.compile(r"\b[A-Z]{3,}\b")
+WORD_RE = re.compile(r"\b[A-Za-z]{3,}\b")
+NOISE_RE = re.compile(r"https?://\S+|www\.\S+|<[^>]*>|\S+@\S+")   # URLs and addresses carry no urgency
 
 
 @dataclass
@@ -96,7 +98,7 @@ class UrgencyResult:
 
 
 def detect(subject: str, body: str) -> UrgencyResult:
-    text = f"{subject}\n{body}"
+    text = NOISE_RE.sub(" ", f"{subject}\n{body}")
     cues: list[dict] = []
     raw = 0.0
     for cue in CUES:
@@ -119,12 +121,21 @@ def detect(subject: str, body: str) -> UrgencyResult:
         raw += c
         cues.append({"name": "repeated !!", "category": "emphasis", "weight": 0.5, "count": ex,
                      "contribution": round(c, 3), "matches": ["!!"]})
-    caps = [w for w in CAPS_WORD_RE.findall(text) if w not in CAPS_WHITELIST]
-    if len(caps) >= 2:
-        c = min(1.5, 0.3 * len(caps))
+    # Shouting = a large share of words in caps, so acronyms (FCAT, FDOT) don't count.
+    caps = CAPS_WORD_RE.findall(text)
+    n_words = len(WORD_RE.findall(text)) or 1
+    if len(caps) >= 3 and len(caps) / n_words >= 0.3:
+        c = min(1.5, 0.5 + len(caps) / n_words)
         raw += c
-        cues.append({"name": "ALL CAPS words", "category": "emphasis", "weight": 0.3, "count": len(caps),
+        cues.append({"name": "ALL CAPS (shouting)", "category": "emphasis", "weight": 0.5, "count": len(caps),
                      "contribution": round(c, 3), "matches": sorted(set(caps))[:5]})
+    # Length normalization (same idea as BM25's b): a 3,000-word forwarded article
+    # hits many cues by chance; a 3-line "need this by Friday" should not lose to it.
+    damp = max(1.0, n_words / LENGTH_PIVOT) ** 0.5
+    raw = raw / damp
     score = 1 - math.exp(-raw / SCALE)
     cues.sort(key=lambda c: c["contribution"], reverse=True)
+    if damp > 1:
+        for c in cues:
+            c["contribution"] = round(c["contribution"] / damp, 3)
     return UrgencyResult(round(score, 4), round(raw, 3), cues)

@@ -28,7 +28,7 @@ pytest -q
 
 ### 3. Ingest (1:45–2:45)
 ```bash
-triage ingest data/sample
+python scripts/make_sample.py && triage ingest data/sample
 triage ingest data/jeb_bush        # the real collection, not in the repo
 triage stats
 ```

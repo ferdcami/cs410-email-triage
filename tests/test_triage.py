@@ -59,7 +59,17 @@ def test_parse_date_formats():
 
 
 def test_split_addresses_handles_semicolons():
-    assert split_addresses("Jane Doe <jane@x.org>; bob@y.org") == ["jane@x.org", "bob@y.org"]
+    assert split_addresses("Jane Doe <jane@x.org>; bob@y.org") == ["Jane Doe <jane@x.org>", "bob@y.org"]
+    # Relativity / Outlook export style, Exchange DNs reduced to the display name
+    assert split_addresses("Ann Lee [ann@x.org]; Jeb Bush [/O=ORG/CN=JEB]") == ["Ann Lee <ann@x.org>", "Jeb Bush"]
+
+
+def test_disclaimer_is_not_scored():
+    body = ("Thanks, will do.\n\n*************\nPlease note: Florida has a very broad public records law.\n"
+            "Most written communications ... available to the public and media upon request. Your e-mail "
+            "communications may therefore be subject to public disclosure.")
+    assert strip_quoted(body) == "Thanks, will do."
+    assert urgency.detect("Re: hi", strip_quoted(body)).score == 0.0
 
 
 def test_header_block_text():
@@ -122,6 +132,14 @@ def test_urgency_cues_and_categories():
     assert {"escalation", "risk", "deadline"} <= set(cats)
     assert 0.8 < r.score <= 1.0
     assert urgency.detect("Lunch", "See you at the park.").score == 0.0
+
+
+def test_length_normalization_and_shouting():
+    short = urgency.detect("Need decision", "We need a decision by Friday. Attorney is involved.")
+    long = urgency.detect("Article", "We need a decision by Friday. Attorney is involved. " + "filler words " * 1500)
+    assert long.score < short.score
+    assert not any(c["category"] == "emphasis" for c in urgency.detect("x", "The FCAT and FDOT report is ready for review today").cues)
+    assert any(c["category"] == "emphasis" for c in urgency.detect("x", "I AM VERY ANGRY ABOUT THIS DECISION").cues)
 
 
 # -- corpus / ranking / explanation --------------------------------------------

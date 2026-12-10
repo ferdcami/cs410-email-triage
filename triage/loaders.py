@@ -59,15 +59,35 @@ def parse_date(value: str | None) -> Optional[datetime]:
     return None
 
 
+_BRACKET_ADDR = re.compile(r"\s*\[([^\]]*)\]")
+
+
+def _clean_party(name: str, addr: str) -> str:
+    name, addr = name.strip().strip("'\""), addr.strip().strip("'\"")
+    if addr.upper().startswith("/O="):        # Exchange X.500 DN: show the person's name
+        addr = ""
+    if name and addr and name.lower() != addr.lower():
+        return f"{name} <{addr}>"
+    return name or addr
+
+
 def split_addresses(value: str | None) -> list[str]:
+    """Split a recipient field into parties.
+
+    Handles RFC 822 ("Jane <j@x.org>, b@y.org"), Relativity/Outlook export style
+    ("Jane Doe [j@x.org]; Bob [/O=ORG/CN=BOB]") and ';' separators.
+    """
     if not value:
         return []
-    # Relativity often separates with ';'. getaddresses expects ','.
-    value = value.replace(";", ",")
+    value = _BRACKET_ADDR.sub(lambda m: f" <{m.group(1)}>", value)
+    parts = re.split(r";|,(?![^<]*>)(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", value)
     out = []
-    for name, addr in getaddresses([value]):
-        token = addr or name
-        token = token.strip().strip("'\"")
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        m = re.match(r"^(.*?)<([^>]*)>\s*$", part)
+        token = _clean_party(m.group(1), m.group(2)) if m else _clean_party(*getaddresses([part])[0]) or part
         if token:
             out.append(token)
     return out
@@ -186,7 +206,7 @@ def parse_header_text(text: str, doc_id: str, source: str) -> Email:
             break
     e = Email(
         doc_id=doc_id,
-        sender=headers.get("from", ""),
+        sender=", ".join(split_addresses(headers.get("from"))) or headers.get("from", ""),
         recipients=split_addresses(headers.get("to")),
         cc=split_addresses(headers.get("cc")),
         subject=headers.get("subject", ""),
@@ -293,6 +313,7 @@ def load_dat(path: Path, overrides: dict[str, str] | None = None) -> Iterator[Em
             else:
                 missing_text += 1
         sender, subject = get(r, "sender"), get(r, "subject")
+        sender = ", ".join(split_addresses(sender)) or sender
         date_s = " ".join(x for x in (get(r, "date"), get(r, "time")) if x)
         if not (sender or subject) and body:
             # Metadata not exported: recover it from the header block in the text.

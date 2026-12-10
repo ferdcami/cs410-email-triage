@@ -62,9 +62,35 @@ _REPLY_MARKERS = [
 _QUOTED_FROM = re.compile(r"^from:\s.+$", re.I)   # embedded header block of a quoted message
 _SIG_MARKERS = [
     re.compile(r"^--\s*$"),
+    re.compile(r"^\*{10,}\s*$"),                 # asterisk rule that precedes legal disclaimers
     re.compile(r"^sent from my (iphone|blackberry|ipad|android|wireless)", re.I),
     re.compile(r"^sent via blackberry", re.I),
 ]
+
+
+# Standing disclaimers appended to every message by an organization. They carry
+# no signal about the email but contain risk words ("public records", "media").
+BOILERPLATE = [
+    re.compile(r"please note:\s*florida has a very broad public records law.*?public disclosure\.?", re.I | re.S),
+    re.compile(r"this (e-?mail|message|communication)( and any attachments)? (is|are|may be) "
+               r"(confidential|intended only|privileged).*?(\n\s*\n|$)", re.I | re.S),
+]
+
+
+_DISCLAIMER_TERMS = re.compile(
+    r"confidential|privileged|proprietary|intended (only )?(for|recipient)|received this (e-?mail|message|"
+    r"communication|transmission) in error|unauthori[sz]ed|prohibited|copyright|all rights reserved|"
+    r"notify the sender|trade ?secret", re.I)
+
+
+def strip_boilerplate(text: str) -> str:
+    """Remove organization disclaimers: known Florida notice plus any paragraph
+    containing three or more legal-disclaimer phrases."""
+    for pat in BOILERPLATE:
+        text = pat.sub(" ", text)
+    paras = re.split(r"\n\s*\n", text)
+    kept = [p for p in paras if len(_DISCLAIMER_TERMS.findall(p)) < 3]
+    return "\n\n".join(kept)
 
 
 def strip_quoted(body: str) -> str:
@@ -75,6 +101,7 @@ def strip_quoted(body: str) -> str:
     first reply/forward marker or signature delimiter. If stripping would leave
     nothing (e.g. a pure forward), the original body is returned.
     """
+    body = strip_boilerplate(body)
     lines = body.splitlines()
     kept: list[str] = []
     for i, line in enumerate(lines):

@@ -34,7 +34,7 @@ All the expensive work (parsing, tokenizing, sentiment, cue detection) happens o
 
 **Deduplication.** Exact duplicates (same sender, subject, date and first 500 characters of clean body) are removed. Colliding IDs get a suffix.
 
-**Quoted-reply stripping (`text.strip_quoted`).** Reply chains repeat earlier messages. Without stripping, a one-line "Fixed, thanks" reply to a long angry thread would score as angry and urgent. The stripper keeps lines up to the first `-----Original Message-----`, `On ... wrote:`, `>` quote, embedded `From:` header (after line 3), or signature marker (`--`, "Sent from my BlackBerry"). If nothing useful is left (a bare forward), it keeps the full body. Retrieval uses the full body so search can still find text in quoted content. Sentiment and urgency use only the stripped body.
+**Quoted-reply stripping (`text.strip_quoted`).** Reply chains repeat earlier messages. Without stripping, a one-line "Fixed, thanks" reply to a long angry thread would score as angry and urgent. The stripper keeps lines up to the first `-----Original Message-----`, `On ... wrote:`, `>` quote, embedded `From:` header (after line 3), or signature marker (`--`, "Sent from my BlackBerry"). If nothing useful is left (a bare forward), it keeps the full body. Organization disclaimers are removed too: Florida's standard public-records notice, which is appended to every gubernatorial email and contains "public records", "media" and "request", and any paragraph with three or more legal-disclaimer phrases ("confidential", "intended recipient", "received this in error", ...). Before this filter, the disclaimer alone triggered the media/press risk cue on most of the governor's outgoing mail. Retrieval uses the full body so search can still find text in quoted content. Sentiment and urgency use only the stripped body.
 
 ## 2. Retrieval (`index.py`)
 
@@ -79,6 +79,8 @@ contribution = weight · (1 + 0.25·min(count−1, 4)) · (1.5 if the cue is in 
 urgency      = 1 − exp(−Σ contribution / 4)
 ```
 
+Before matching, URLs and email addresses are removed, and texts longer than 300 words have their cue total divided by √(words/300). That is the same idea as BM25's length normalization: a forwarded 2,000-word news article hits "lawsuit", "crisis" and "today" by chance, and shouldn't outrank a three-line "I need this by Friday". The ALL CAPS cue fires only when at least 30% of words are capitalized (real shouting), so acronyms like FCAT or FDOT don't trigger it.
+
 Repeated mentions add a diminishing bonus. A cue in the subject line counts 1.5× because the sender chose to flag it. The exponential squash keeps urgency in 0..1: one strong cue, like a subpoena, gives about 0.4, and five cues give about 0.9. That way a long email that hits ten weak cues can't outrank a short email with one serious cue.
 
 **Why rules instead of a classifier:** with only 200 labels, a supervised urgency model would overfit, and its results would be hard to explain to a reviewer. In eDiscovery terms, the cue list works like a set of transparent search-term hits. Reviewers already trust and audit that kind of list. A learned model is listed under future work below.
@@ -106,7 +108,22 @@ See [EVALUATION.md](EVALUATION.md). In short: pooled blind judgments, condensed-
 
 The corpus is a single gzip JSON file holding emails, postings, signals and weights. It is human-inspectable, has no database dependency, and is about 1 MB per 20k short emails. For collections in the millions, the posting lists would move to SQLite FTS5 or Tantivy. The `BM25Index` interface stays the same.
 
+## Design iteration on the real collection
+
+These changes came from looking at cue frequencies and the top 30 on the Jeb Bush export, **before** any labeling, so the evaluation labels weren't used to tune them:
+
+| Observation | Change |
+|---|---|
+| Media/press cue fired on most of the governor's replies | Strip the Florida public-records disclaimer |
+| "confidential"/"privileged" hits were mostly corporate footers | Paragraph-level disclaimer filter. The cue now requires "do not forward" or "strictly confidential" |
+| 710 emails flagged ALL CAPS, mostly acronyms (FCAT, FDOT) | Fire only at ≥30% capitalized words |
+| Long forwarded articles crowded the top 10 | √ length normalization above 300 words |
+| Senders exported as `Name [addr]` and Exchange DNs | Parse bracket addresses. Show the display name for X.500 DNs |
+
 ## Limitations and future work
+
+- **Forwarded news and op-eds** still rank high when they are strongly negative and full of legal and crime terms. A "forwarded article" detector (long text, low share of first-person words, a byline or URL) would let the system down-weight them.
+- **VADER compound saturates on long texts** (it approaches −1 as negative words add up), which is the sentiment version of the length issue above.
 
 - **Cue lexicon is English and tuned for government and corporate email.** Other domains need their own cues. Moving the cues to a YAML file would let users edit them without changing code.
 - **VADER misses sarcasm and domain negatives** ("the motion was denied" scores neutral). The transformer option partly addresses this. A model fine-tuned on labeled escalations would do better.
